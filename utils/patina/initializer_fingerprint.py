@@ -54,7 +54,9 @@ def sources(root, case, edited):
     (root / "Reader.swift").write_text("func readFlag() -> Bool { Gate.flag }\n")
     (root / "Other.swift").write_text("func readOther() -> Int { Gate.other }\n")
     (root / "Main.swift").write_text(
+        "public func exported() -> Bool { readFlag() }\n"
         "@main struct Entry { static func main() { print(readFlag(), readOther()) } }\n")
+    (root / "Client.swift").write_text("import Probe\nlet _: Bool = exported()\n")
     outputs = {"": {"swift-dependencies": "module.priors"}}
     for name in FILES:
         outputs[name + ".swift"] = {"object": name + ".o",
@@ -78,6 +80,7 @@ def build(root, flags):
     objects = [name + ".o" for name in FILES]
     run(root, "swiftc", *objects, "-o", "app")
     linked_time = time.monotonic() - start
+    run(root, "swiftc", "-typecheck", "-I", ".", "Client.swift")
     hashes = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
               for name in [*objects, "Probe.swiftmodule"]}
     return {"jobs": jobs, "compile_s": round(compile_time, 3),
