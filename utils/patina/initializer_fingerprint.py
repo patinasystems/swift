@@ -108,7 +108,10 @@ def trial(root, case, flags, expect_probe):
         if sorted(row["jobs"]) != expected:
             raise RuntimeError(f"unexpected scheduling in {case}: {row}\n{trace}")
     changed = [name for name in updated if original[name] != updated[name]]
-    if skipped and (changed != ["Gate.o"] or reverted["Probe.swiftmodule"] != original["Probe.swiftmodule"]):
+    # The Apple module writer still fingerprints initializers. Only a helper
+    # function body stays opaque to both frontends.
+    expected_changes = ["Gate.o"] if case == "helper" else ["Gate.o", "Probe.swiftmodule"]
+    if changed != expected_changes or reverted["Probe.swiftmodule"] != original["Probe.swiftmodule"]:
         raise RuntimeError(f"unexpected artifact change in {case}: {changed}")
     return {"case": case, "edit": edit, "clean": reference, "revert": restored, "changed": changed}
 
