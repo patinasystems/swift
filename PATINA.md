@@ -22,6 +22,10 @@ test_script=swift/utils/patina/initializer_fingerprint.py
 uv run --no-project python "$test_script"
 uv run --no-project python "$test_script" --frontend frontend/bin/patina-swift-frontend --switch-off
 uv run --no-project python "$test_script" --frontend frontend/bin/patina-swift-frontend --expect-probe
+uv run --no-project python swift/utils/patina/module_emission.py
+uv run --no-project python swift/utils/patina/module_emission.py --frontend frontend/bin/patina-swift-frontend
 ```
 
 The harness links and executes each fixture after an edit, compares against a clean build and reverts the edit. It checks scheduled jobs, changed artifacts and a fresh Apple Swift client importing the emitted module after every build. Always validate a real incremental target with the consuming Xcode driver as well. When cutting a new version, record the source commit, archive and manifest digests, the Xcode build and the qualification results. Publish a new version instead of replacing an existing artifact. Roll back by selecting the previous verified pin or the Apple frontend.
+
+The module emission check compares the actual bytes of the imported module. It relinks previously compiled clients when a private helper or ordinary body changes, then recompiles the client and checks both results against a clean build and a revert. The static values still initialize once. A direct initializer, a changed public return type and an edited `@inlinable` body must all change the module in this configuration. The old typed client must fail after the return type changes. Run both modes when changing the adapter or compiler. These checks cover specific fixtures, so keep the normal dependency checks for other code.
