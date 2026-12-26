@@ -1,0 +1,27 @@
+# Patina Swift 6.4
+
+This maintenance branch starts at [swift-6.4.0-RELEASE](https://github.com/swiftlang/swift/commit/b8189d766d86ad7fc8106787d6ce9e402f38dd72). Keep the upstream release history intact. The fork's main branch contains separate compiler research. Consumers should pin a tested commit on this branch and the digest of their own binary package.
+
+## Scope
+
+The frontend uses the usual parser unless the driver passes `-D PATINA_EXPERIMENT_BOOL_FINGERPRINT`. In an unattributed top-level enum the experiment can omit an explicitly typed static Bool constant's initializer from the member fingerprint. The supported initializer expressions are Boolean literals and simple name or member comparisons with string literals. The compiler still parses, checks and emits the initializer. Inferred types, attributes, other expressions and multiple bindings remain conservative.
+
+The experiment is for local incremental compilation with cross-module optimization disabled. Syntactic eligibility does not establish semantic safety in every Swift program. In particular, overloaded operators, shadowed types, macros, serialized bodies and changes to client visibility require further testing. Do not use this build for distribution. The adapter removes the Apple-only `-stack-check` driver argument. The driver, SDK, standard library and runtime come from Xcode.
+
+## Build and qualify
+
+Use a dedicated directory on an Apple silicon Mac with Xcode 27.0 build 27A266a, CMake, Ninja, uv and Git. Check out the project as `swift`. The build script checks out pinned sibling dependencies and uses a local host-tools prefix. The first build compiles LLVM and Clang. Later builds reuse that build directory. Use a fresh directory when changing Xcode or the release base.
+
+```sh
+git clone --branch patina/swift-6.4 --single-branch --depth=1 https://github.com/patinasystems/swift.git swift
+JOBS=8 bash swift/utils/patina/build-frontend.sh
+uv run --no-project python swift/utils/patina/package.py frontend.tar.gz
+mkdir frontend && tar -xzf frontend.tar.gz -C frontend
+(cd frontend && shasum -a 256 -c SHA256SUMS)
+test_script=swift/utils/patina/initializer_fingerprint.py
+uv run --no-project python "$test_script"
+uv run --no-project python "$test_script" --frontend frontend/bin/patina-swift-frontend --switch-off
+uv run --no-project python "$test_script" --frontend frontend/bin/patina-swift-frontend --expect-probe
+```
+
+The harness links and executes each fixture after an edit, compares against a clean build and reverts the edit. It checks scheduled jobs and changed artifacts. Always validate a real incremental target with the consuming Xcode driver as well. When cutting a new version, record the source commit, archive and manifest digests, the Xcode build and the qualification results. Publish a new version instead of replacing an existing artifact. Roll back by selecting the previous verified pin or the Apple frontend.

@@ -8937,6 +8937,36 @@ void Parser::ParsedAccessors::classify(Parser &P, AbstractStorageDecl *storage,
 }
 
 
+static bool isBooleanFingerprintProbe(Pattern *pattern, DeclContext *dc) {
+  auto *parent = dyn_cast_or_null<EnumDecl>(dc->getAsDecl());
+  if (!parent || !parent->getDeclContext()->isModuleScopeContext() ||
+      !parent->getAttrs().isEmpty())
+    return false;
+  auto *typed = dyn_cast<TypedPattern>(pattern);
+  if (!typed || !isa<NamedPattern>(typed->getSubPattern()) ||
+      !typed->getTypeRepr() ||
+      !typed->getTypeRepr()->isSimpleUnqualifiedIdentifier("Bool"))
+    return false;
+  auto *var = typed->getSingleVar();
+  return var && var->isLet() && var->getAttrs().isEmpty();
+}
+
+static bool isProbedInitializer(Expr *expr) {
+  if (isa<BooleanLiteralExpr>(expr))
+    return true;
+  auto *seq = dyn_cast<SequenceExpr>(expr);
+  if (!seq || seq->getNumElements() != 3 ||
+      !isa<StringLiteralExpr>(seq->getElement(2)))
+    return false;
+  auto *op = dyn_cast<UnresolvedDeclRefExpr>(seq->getElement(1));
+  if (!op || !op->hasName() || op->getName().getBaseName() != "==")
+    return false;
+  auto *base = seq->getElement(0);
+  while (auto *dot = dyn_cast<UnresolvedDotExpr>(base))
+    base = dot->getBase();
+  return isa<UnresolvedDeclRefExpr>(base);
+}
+
 /// Parse a 'var', 'let', or 'inout' declaration, doing no token skipping on error.
 ParserResult<PatternBindingDecl>
 Parser::parseDeclVar(ParseDeclOptions Flags,
@@ -9075,6 +9105,13 @@ Parser::parseDeclVar(ParseDeclOptions Flags,
     
     // Parse an initializer if present.
     if (Tok.is(tok::equal)) {
+      const bool probe =
+          CurrentTokenHash && Flags.contains(PD_InEnum) &&
+          StaticSpelling == StaticSpellingKind::KeywordStatic &&
+          PBDEntries.size() == 1 && !DisallowInit && Attributes.isEmpty() &&
+          Context.LangOpts.isCustomConditionalCompilationFlagSet(
+              "PATINA_EXPERIMENT_BOOL_FINGERPRINT") &&
+          isBooleanFingerprintProbe(pattern, CurDeclContext);
       // If we have no local context to parse the initial value into, create one
       // for the PBD we'll eventually create.  This allows us to have reasonable
       // DeclContexts for any closures that may live inside of initializers.
@@ -9096,7 +9133,18 @@ Parser::parseDeclVar(ParseDeclOptions Flags,
       SourceLoc EqualLoc = consumeToken(tok::equal);
       PBDEntries.back().setEqualLoc(EqualLoc);
 
+      std::optional<StableHasher> beforeInitializer;
+      if (probe)
+        beforeInitializer = CurrentTokenHash;
       ParserResult<Expr> init = parseExpr(diag::expected_init_value);
+      // Retain the full expression for type checking and code generation.
+      // Only the member interface fingerprint treats it as opaque.
+      if (beforeInitializer && !init.isParseErrorOrHasCompletion() &&
+          init.isNonNull() && isProbedInitializer(init.get()) &&
+          Tok.isAny(tok::r_brace, tok::semi, tok::pound_endif)) {
+        CurrentTokenHash = std::move(beforeInitializer);
+        recordTokenHash("<patina-bool-initializer>");
+      }
       PBDEntries.back().setOriginalInit(init.getPtrOrNull());
 
       // If this Pattern binding was not supposed to have an initializer, but it
