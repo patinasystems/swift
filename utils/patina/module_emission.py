@@ -16,7 +16,7 @@ def source(case, edited):
     enabled = "true" if edited and case.endswith("flag") else "false"
     word = "owl" if edited and case.endswith("set") else "fox"
     if case.startswith("direct"):
-        members = f'''static let enabled: Bool = {enabled}
+        members = f'''static let enabled: Bool = {enabled};
         static let words: Set<String> = ["{word}"]'''
     else:
         members = f'''static let enabled = flagValue()
@@ -122,10 +122,16 @@ def check(root, flags, case):
     expected += " true" if case == "inlinable" else " false"
     if original != "false false 1 false" or result != expected or result != reference or restored != original:
         raise RuntimeError(f"{case}: {original}, {result}, {reference}, {restored}")
+    if edit["module"] != clean_build["module"]:
+        raise RuntimeError(f"{case}: incremental and clean modules differ {edit}, {clean_build}")
     if (edit["module"] == baseline["module"]) != stable or revert["module"] != baseline["module"]:
         raise RuntimeError(f"{case}: unexpected module invalidation {baseline}, {edit}, {revert}")
-    if stable and any(row["jobs"] != ["Gate"] for row in (edit, revert)):
+    should_skip_reader = stable or (case == "direct-flag" and SWITCH in flags)
+    if should_skip_reader and any(row["jobs"] != ["Gate"] for row in (edit, revert)):
         raise RuntimeError(f"{case}: unexpected reader job {edit}, {revert}")
+    if case == "direct-flag" and SWITCH not in flags:
+        if any("Reader" not in row["jobs"] for row in (edit, revert)):
+            raise RuntimeError(f"{case}: missing control reader job {edit}, {revert}")
     return {"case": case, "stable_module": stable, "reused_client": stable, "result": result,
             "baseline": baseline, "edit": edit, "clean": clean_build, "revert": revert}
 
